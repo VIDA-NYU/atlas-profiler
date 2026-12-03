@@ -36,7 +36,7 @@ atlas-profiler-report trip_data_1.profile.json
 
 ### Requirements
 
-- **pyautark** (`import autark`), which is not on PyPI yet. Install it from its repository (the `python/` folder), or add that folder to the Python path.
+- **PyAutark** (`import pyautark`). Install it from the `python/` folder of the [PyAutark repository](https://github.com/urban-toolkit/pyautark). Older checkouts that use `import autark` are also supported.
 - **A browser with WebGPU** (a recent Chrome, Edge or Safari) to see the maps. The rest of the page works in any browser.
 - **Network access when the page is opened,** for the basemap tiles and for the files of Autark's in-browser database (DuckDB), which pyautark's standalone page loads from a CDN.
 
@@ -63,7 +63,7 @@ One row per column: structural and semantic types (including the spatial classif
 
 ### Distributions
 
-One histogram per column that has one in the profile, three per row. They are Autark bar charts (autk-plot).
+One histogram per column that has one in the profile, three per row. They are Autark bar charts (autk-plot). When the profile records which rows were used, each histogram's caption identifies whether it summarizes every row or a sample.
 
 - **Numbers:** bins over the robust range the profiler chose, with a first and a last bar counting the values below and above it.
 - **Small integer domains** (such as `passenger_count` or `rate_code`): one bar per value.

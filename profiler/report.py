@@ -3,7 +3,7 @@
 Everything comes from the profile itself; the data is not read again. The page is organized as a report:
 an overview with warnings, a table of the columns, the distribution of each column, maps of the spatial
 coverage, the temporal coverage and the profiling time. The charts and maps are built in Python with
-pyautark (``import autark``) and drawn in the browser by Autark; the rest is plain HTML.
+PyAutark (``import pyautark``) and drawn in the browser by Autark; the rest is plain HTML.
 
 Usage::
 
@@ -16,7 +16,7 @@ or from the command line::
     python -m profiler.report profile.json -o report.html
 
 Histograms come from the profile's ``plot`` entries, so profile with ``plots=True`` to get them. The maps
-need a browser with WebGPU. pyautark is not on PyPI yet; install it from its repository.
+need a browser with WebGPU. Install PyAutark from its repository.
 """
 
 from __future__ import annotations
@@ -46,11 +46,21 @@ _MAP_HEIGHT = 380
 
 def _autark():
     try:
+        import pyautark
+    except ModuleNotFoundError as exc:
+        if exc.name != "pyautark":
+            raise
+    else:
+        return pyautark
+
+    try:
         import autark
-    except ImportError as exc:  # pragma: no cover - depends on the environment
+    except ModuleNotFoundError as exc:  # pragma: no cover - depends on the environment
+        if exc.name != "autark":
+            raise
         raise ImportError(
-            "The profile report draws with Autark through pyautark (`import autark`), which is not "
-            "installed. Install it from https://github.com/urban-toolkit/autark (python/ folder)."
+            "The profile report requires PyAutark. Install it from "
+            "https://github.com/urban-toolkit/pyautark (python/ folder)."
         ) from exc
     return autark
 
@@ -445,6 +455,17 @@ def _plot_source(ak: Any, name: str, records: list[dict]) -> Any:
     return ak.JSON(name, values=rows, geometry=ak.latlng("_lat", "_lon"), workspace=name)
 
 
+def _row_scope(metadata: dict, metric: str, entry: dict) -> str:
+    computed = metadata.get("computed_on")
+    default = computed.get(metric) if isinstance(computed, dict) else None
+    scope = entry.get("computed_on", default)
+    if scope == "all_rows":
+        return "Computed from every row."
+    if scope == "sample":
+        return "Computed from sampled rows."
+    return ""
+
+
 def _distributions_spec(metadata: dict) -> tuple[Any, list[tuple[str, str]], list[str]] | None:
     """One small bar chart per column with a histogram, in a grid; captions; columns without one."""
     ak = _autark()
@@ -457,6 +478,8 @@ def _distributions_spec(metadata: dict) -> tuple[Any, list[tuple[str, str]], lis
             missing.append(name)
             continue
         records, caption = hist
+        scope = _row_scope(metadata, "histograms", c["plot"])
+        caption = " ".join(filter(None, (scope, caption)))
         table = _slug(f"hist {name}", used)
         src = _plot_source(ak, table, records)
         data.append(src)
@@ -525,6 +548,9 @@ def _maps_spec(metadata: dict) -> tuple[Any, list[str]] | None:
         outside = entry.get("number_outside_envelope")
         if outside:
             caption += f" {outside:,} points outside the 0.1–99.9% range of coordinates are not in the cells."
+        scope = _row_scope(metadata, "spatial_coverage", entry)
+        if scope:
+            caption += f" {scope}"
         captions.append(caption)
     spec = ak.Spec(data=data, views=views, layout=ak.Layout(type="horizontal" if len(views) > 1 else "vertical", gap=12))
     return spec, captions
@@ -576,19 +602,19 @@ def _warnings(meta: dict) -> list[str]:
     rows, profiled = meta.get("nb_rows"), meta.get("nb_profiled_rows")
     if rows and profiled and profiled < rows:
         computed = meta.get("computed_on")
-        if isinstance(computed, dict):
-            sample = [k.replace("_", " ") for k, v in computed.items() if v == "sample"]
-            every = [k.replace("_", " ") for k, v in computed.items() if v == "all_rows"]
-            notes.append(
-                f"Profiled on a random sample of {profiled:,} of {rows:,} rows: {', '.join(sample)} come from the sample"
-                + (f"; {', '.join(every)} from every row." if every else ".")
-            )
-        else:
-            notes.append(
-                f"Column types, statistics and histograms come from a sample of {profiled:,} of {rows:,} rows. "
-                "Spatial and temporal coverage scan every row when a CSV/TSV path is profiled, "
-                "and only the sample otherwise."
-            )
+        if not isinstance(computed, dict):
+            computed = {}
+        sampling = computed.get("sampling") or {}
+        method = "random " if sampling.get("method") == "random" else ""
+        notes.append(f"Profiled on a {method}sample of {profiled:,} of {rows:,} rows.")
+        for scope, description in (
+            ("sample", "Sampled rows were used for"),
+            ("all_rows", "Every row was used for"),
+            ("mixed", "Row coverage varies within"),
+        ):
+            metrics = [key.replace("_", " ") for key, value in computed.items() if value == scope]
+            if metrics:
+                notes.append(f"{description} {', '.join(metrics)}.")
     spaced = [c["name"] for c in meta.get("columns", []) if str(c.get("name", "")) != str(c.get("name", "")).strip()]
     if spaced:
         notes.append(
@@ -690,7 +716,6 @@ def _distributions(meta: dict) -> tuple[str, set[str]]:
         notes += f"<li>No histogram for {', '.join(_esc(n) for n in missing)} (identifier-like or empty).</li>"
     body = (
         f'<section id="distributions"><h2>Distributions</h2>{anchors}'
-        f'<p class="sub">From the profile\'s histograms, computed on the profiled rows.</p>'
         f'{_autark_frame(spec, height, "Distributions")}'
         f'{f"<ul class=notes>{notes}</ul>" if notes else ""}</section>'
     )

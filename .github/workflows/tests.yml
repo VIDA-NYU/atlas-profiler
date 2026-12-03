@@ -39,6 +39,58 @@ jobs:
         # Corpus tests skip unless ATLAS_PROFILER_TEST_DATA_DIR is set (see tests/TEST_PLAN.md)
         run: pytest -q
 
+  report:
+    name: HTML report from the installed wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and install the wheel and PyAutark
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
+          # PyAutark 0.2.0 development revision with the Autark 5.0.0-rc.1 runtime bundle.
+          python -m pip install "$RUNNER_TEMP"/wheels/atlas_profiler-*.whl pytest \
+            'pyautark @ git+https://github.com/urban-toolkit/pyautark.git@7c03594e4fbac45dad9203b03178597b55c207d7#subdirectory=python'
+      - name: Run report tests with PyAutark
+        run: |
+          python -c 'import pyautark'
+          python -m pytest -q tests/test_report.py
+      - name: Generate HTML with the installed command
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+
+          from atlas_profiler import process_dataset
+
+          with Path("trips.csv").open("w", newline="") as stream:
+              writer = csv.writer(stream)
+              writer.writerow(["distance", "latitude", "longitude"])
+              for row in range(300):
+                  writer.writerow([row / 10, 40.7 + row / 10000, -74 + row / 10000])
+
+          profile = process_dataset(
+              "trips.csv", geo_classifier=False, plots=True, full_statistics=True, load_max_size=1500
+          )
+          assert 0 < profile["nb_profiled_rows"] < profile["nb_rows"] == 300
+          assert profile["computed_on"]["histograms"] == "all_rows"
+          Path("profile.json").write_text(json.dumps(profile, allow_nan=False), encoding="utf-8")
+          PY
+          atlas-profiler-report profile.json --output report.html
+          python - <<'PY'
+          from pathlib import Path
+
+          report = Path("report.html").read_text(encoding="utf-8")
+          assert 'id="distributions"' in report and 'id="spatial"' in report
+          assert report.count("<iframe") == 2
+          assert "<b>distance</b>: Computed from every row." in report
+          PY
+
   benchmark:
     name: Benchmark column statistics
     if: github.event_name == 'workflow_dispatch'

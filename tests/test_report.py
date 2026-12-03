@@ -1,6 +1,15 @@
+from copy import deepcopy
+from importlib.util import find_spec
+
 import pytest
 
 from profiler.report import _coverage_cells, _warnings, decode_geohash
+
+
+@pytest.fixture
+def autark_renderer():
+    if find_spec("pyautark") is None and find_spec("autark") is None:
+        pytest.skip("PyAutark is required to render charts and maps")
 
 
 METADATA = {
@@ -89,8 +98,7 @@ def test_histogram_flags_flattened_bins():
     assert "99% of the values fall in one bin" in _histogram(flat)[1]
 
 
-def test_views():
-    pytest.importorskip("autark")
+def test_views(autark_renderer):
     from profiler.report import _distributions_spec, _maps_spec
 
     spec, captions, missing = _distributions_spec(METADATA)
@@ -101,8 +109,7 @@ def test_views():
     assert "not shown" in notes[0]
 
 
-def test_page_structure():
-    pytest.importorskip("autark")
+def test_page_structure(autark_renderer):
     from profiler.report import render_html
 
     page = render_html(METADATA, title="Test")
@@ -110,6 +117,8 @@ def test_page_structure():
         assert section in page
     assert page.count("<iframe") == 2
     assert "&lt;b&gt;note&lt;/b&gt;" in page and "<b>note</b>" not in page.split("<iframe")[0]
+    assert "Computed from every row." not in page
+    assert "Computed from sampled rows." not in page
 
 
 NEW_PROFILE_COLUMN = {
@@ -140,21 +149,48 @@ def test_values_outside_range_become_end_bars():
     assert "124 below, 30 above" in caption
 
 
-def test_provenance_and_temporal_sampling_in_page():
-    pytest.importorskip("autark")
+def test_provenance_and_temporal_sampling_in_page(autark_renderer):
     from profiler.report import render_html
 
     meta = dict(METADATA)
-    meta["computed_on"] = {"column_types": "sample", "histograms": "sample", "spatial_coverage": "all_rows"}
+    meta["computed_on"] = {
+        "sampling": {"method": "random"},
+        "column_types": "sample", "histograms": "sample", "spatial_coverage": "all_rows",
+    }
     meta["temporal_coverage"] = [dict(METADATA["temporal_coverage"][0], temporal_precision="second", sampling={
         "median_interval_seconds": 23.0, "regular": False, "largest_gap_seconds": 1265.0})]
     page = render_html(meta)
-    assert "random sample of 100 of 1,000 rows: column types, histograms come from the sample; spatial coverage from every row" in page
+    assert "random sample of 100 of 1,000 rows" in page
+    assert "Sampled rows were used for column types, histograms." in page
+    assert "Every row was used for spatial coverage." in page
+    assert "<b>distance</b>: Computed from sampled rows." in page
     assert "Median interval" in page and "23 s" in page and "21.1 min" in page and "irregular" in page
 
 
-def test_maps_share_one_zoom():
-    pytest.importorskip("autark")
+def test_mixed_row_scope_is_shown_per_histogram_and_map(autark_renderer):
+    from profiler.report import render_html
+
+    meta = deepcopy(METADATA)
+    meta["computed_on"] = {"histograms": "mixed", "spatial_coverage": "mixed"}
+    full_histogram = meta["columns"][0]
+    full_histogram["plot"]["computed_on"] = "all_rows"
+    sampled_histogram = deepcopy(NEW_PROFILE_COLUMN)
+    sampled_histogram["plot"]["computed_on"] = "sample"
+    meta["columns"].append(sampled_histogram)
+    full_coverage = meta["spatial_coverage"][0]
+    full_coverage["computed_on"] = "all_rows"
+    meta["spatial_coverage"].append(dict(full_coverage, type="point", column_names=["wkt"], computed_on="sample"))
+
+    page = render_html(meta)
+
+    assert "Row coverage varies within histograms, spatial coverage." in page
+    assert "<b>distance</b>: Computed from every row." in page
+    assert "<b>passengers</b>: Computed from sampled rows." in page
+    assert any("<b>lat / lon</b>" in note and "Computed from every row." in note for note in page.split("<li>"))
+    assert any("<b>wkt</b>" in note and "Computed from sampled rows." in note for note in page.split("<li>"))
+
+
+def test_maps_share_one_zoom(autark_renderer):
     from profiler.report import _maps_spec
 
     near = {"type": "latlong", "column_names": ["a_lat", "a_lon"], "geohashes4": [{"hash": "121130231331", "number": 50}]}
@@ -164,8 +200,7 @@ def test_maps_share_one_zoom():
     assert len(zooms) == 1
 
 
-def test_profile_grid_is_drawn_as_is():
-    pytest.importorskip("autark")
+def test_profile_grid_is_drawn_as_is(autark_renderer):
     from profiler.report import _coverage_cells, _maps_spec
 
     grid = {"bounds": [-74.0, 40.7, -73.9, 40.8], "columns": 2, "rows": 2, "cell_degrees": [0.05, 0.05],
