@@ -26,6 +26,8 @@ cd atlas-profiler
 pip install -e .
 ```
 
+For the [HTML report](docs/report.md), add the `report` extra, which installs [pyautark](https://pypi.org/project/pyautark/): `pip install "atlas-profiler[report]"`.
+
 Requirements: Python 3.10+, and polars 1.44 or later (2.x works). The spatial classifier uses PyTorch and transformers; its model files are downloaded on first use (see [Model Files](#model-files)).
 
 ### Basic Usage

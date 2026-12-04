@@ -16,7 +16,7 @@ or from the command line::
     python -m profiler.report profile.json -o report.html
 
 Histograms come from the profile's ``plot`` entries, so profile with ``plots=True`` to get them. The maps
-need a browser with WebGPU. Install PyAutark from its repository.
+need a browser with WebGPU. PyAutark comes with the ``report`` extra: ``pip install "atlas-profiler[report]"``.
 """
 
 from __future__ import annotations
@@ -47,22 +47,14 @@ _MAP_HEIGHT = 380
 def _autark():
     try:
         import pyautark
-    except ModuleNotFoundError as exc:
+    except ModuleNotFoundError as exc:  # pragma: no cover - depends on the environment
         if exc.name != "pyautark":
             raise
-    else:
-        return pyautark
-
-    try:
-        import autark
-    except ModuleNotFoundError as exc:  # pragma: no cover - depends on the environment
-        if exc.name != "autark":
-            raise
         raise ImportError(
-            "The profile report requires PyAutark. Install it from "
-            "https://github.com/urban-toolkit/pyautark (python/ folder)."
+            "The profile report requires PyAutark 0.2.0 or later. Install it with "
+            "`pip install \"atlas-profiler[report]\"` or `pip install pyautark`."
         ) from exc
-    return autark
+    return pyautark
 
 
 # ---------------------------------------------------------------------------------------------

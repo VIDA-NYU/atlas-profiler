@@ -8,7 +8,7 @@ from profiler.report import _coverage_cells, _warnings, decode_geohash
 
 @pytest.fixture
 def autark_renderer():
-    if find_spec("pyautark") is None and find_spec("autark") is None:
+    if find_spec("pyautark") is None:
         pytest.skip("PyAutark is required to render charts and maps")
 
 

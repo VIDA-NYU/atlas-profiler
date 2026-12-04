@@ -51,9 +51,9 @@ jobs:
       - name: Build and install the wheel and PyAutark
         run: |
           python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
-          # PyAutark 0.2.0 development revision with the Autark 5.0.0-rc.1 runtime bundle.
-          python -m pip install "$RUNNER_TEMP"/wheels/atlas_profiler-*.whl pytest \
-            'pyautark @ git+https://github.com/urban-toolkit/pyautark.git@7c03594e4fbac45dad9203b03178597b55c207d7#subdirectory=python'
+          # The report extra installs PyAutark (0.2.0 or later, on Autark 5) from PyPI.
+          wheel=$(ls "$RUNNER_TEMP"/wheels/atlas_profiler-*.whl)
+          python -m pip install "${wheel}[report]" pytest
       - name: Run report tests with PyAutark
         run: |
           python -c 'import pyautark'

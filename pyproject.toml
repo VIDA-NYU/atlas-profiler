@@ -37,6 +37,9 @@ dependencies = [
 atlas-profiler-report = "profiler.report:main"
 
 [project.optional-dependencies]
+report = [
+    "pyautark>=0.2.0",  # the HTML report (profiler.report); runs on Autark 5
+]
 docs = [
     "sphinx>=4.0",
     "sphinx-book-theme",

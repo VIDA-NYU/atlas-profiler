@@ -2,7 +2,7 @@
 
 `profiler.report` turns a profile into a standalone HTML page. A profile is the dictionary `process_dataset` returns, or the JSON it was saved to. The page summarizes the dataset, lists its columns, and draws the distribution of every column and maps of its spatial coverage. Everything comes from the profile: the data is not read again, so a report of a 2.3 GB file takes a second.
 
-The charts and maps are drawn with [Autark](https://autarkjs.org/) through [pyautark](https://github.com/urban-toolkit/autark), its Python API. The rest of the page is plain HTML.
+The charts and maps are drawn with [Autark](https://autarkjs.org/) through [pyautark](https://github.com/urban-toolkit/pyautark), its Python API. The rest of the page is plain HTML.
 
 The images below are from the report of all 14.8 million trips of January 2013 in the NYC taxi trip records (FOIL 2013).
 
@@ -36,7 +36,7 @@ atlas-profiler-report trip_data_1.profile.json
 
 ### Requirements
 
-- **PyAutark** (`import pyautark`). Install it from the `python/` folder of the [PyAutark repository](https://github.com/urban-toolkit/pyautark). Older checkouts that use `import autark` are also supported.
+- **[PyAutark](https://pypi.org/project/pyautark/) 0.2.0 or later** (`import pyautark`), which runs on Autark 5. It comes with the `report` extra: `pip install "atlas-profiler[report]"`, or `pip install pyautark` next to an installed profiler.
 - **A browser with WebGPU** (a recent Chrome, Edge or Safari) to see the maps. The rest of the page works in any browser.
 - **Network access when the page is opened,** for the basemap tiles and for the files of Autark's in-browser database (DuckDB), which pyautark's standalone page loads from a CDN.
 
@@ -109,7 +109,6 @@ Things the report works around, worth fixing upstream:
 - **Maps keep their first size.** Autark sizes a map's drawing buffer when the map starts and afterwards only on a window resize. In pyautark's layout the map starts before its frame has its final size and would be drawn squashed, so each embedded page sends a window resize event when a canvas changes size.
 - **No way to turn off cell borders from pyautark.** Thousands of small cells would be drawn as solid outlines. The report sets UrbanSpec's `stroke: false` on the map layers by editing the spec dictionary, which `to_embedded_html` also accepts.
 - **The camera does not fit the data.** autk-grammar puts the camera `10000 / 2 ** (zoom - 10)` metres above the centre of the map's data, so the report computes the zoom that shows each grid.
-- **Axis ticks.** autk-plot used D3's default of about ten ticks per axis, which crowds small histograms. The `feat/plot-axis-ticks` branch of Autark scales the tick count with the axis length; until it is released, a pyautark bundle built against it is needed for the sparser axes.
 
 ## Size
 
