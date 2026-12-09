@@ -4,13 +4,18 @@ on:
   push:
     branches: ["main", "master"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
+    name: Python ${{ matrix.python-version }}, polars ${{ matrix.polars }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
+        # Both ends of the supported range (pyproject.toml: polars>=1.44)
+        polars: ["1.44.2", "latest"]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -24,5 +29,95 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install pytest
           python -m pip install -e .
+          if [ "${{ matrix.polars }}" = "latest" ]; then
+            python -m pip install --upgrade polars
+          else
+            python -m pip install "polars==${{ matrix.polars }}"
+          fi
+          python -c "import polars; print('polars', polars.__version__)"
       - name: Run tests
+        # Corpus tests skip unless ATLAS_PROFILER_TEST_DATA_DIR is set (see tests/TEST_PLAN.md)
         run: pytest -q
+
+  report:
+    name: HTML report from the installed wheel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Build and install the wheel and PyAutark
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
+          # The report extra installs PyAutark (0.2.0 or later, on Autark 5) from PyPI.
+          wheel=$(ls "$RUNNER_TEMP"/wheels/atlas_profiler-*.whl)
+          python -m pip install "${wheel}[report]" pytest
+      - name: Run report tests with PyAutark
+        run: |
+          python -c 'import pyautark'
+          python -m pytest -q tests/test_report.py
+      - name: Generate HTML with the installed command
+        working-directory: ${{ runner.temp }}
+        run: |
+          python - <<'PY'
+          import csv
+          import json
+          from pathlib import Path
+
+          from atlas_profiler import process_dataset
+
+          with Path("trips.csv").open("w", newline="") as stream:
+              writer = csv.writer(stream)
+              writer.writerow(["distance", "latitude", "longitude"])
+              for row in range(300):
+                  writer.writerow([row / 10, 40.7 + row / 10000, -74 + row / 10000])
+
+          profile = process_dataset(
+              "trips.csv", geo_classifier=False, plots=True, full_statistics=True, load_max_size=1500
+          )
+          assert 0 < profile["nb_profiled_rows"] < profile["nb_rows"] == 300
+          assert profile["computed_on"]["histograms"] == "all_rows"
+          Path("profile.json").write_text(json.dumps(profile, allow_nan=False), encoding="utf-8")
+          PY
+          atlas-profiler-report profile.json --output report.html
+          python - <<'PY'
+          from pathlib import Path
+
+          report = Path("report.html").read_text(encoding="utf-8")
+          assert 'id="distributions"' in report and 'id="spatial"' in report
+          assert report.count("<iframe") == 2
+          assert "<b>distance</b>: Computed from every row." in report
+          PY
+
+  benchmark:
+    name: Benchmark column statistics
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+      - name: Generate a wide and a tall CSV
+        run: |
+          python - <<'EOF'
+          import numpy, pandas
+          rng = numpy.random.default_rng(0)
+          wide = pandas.DataFrame({f"c{i}": rng.normal(size=200_000).round(4) for i in range(300)})
+          wide.to_csv("wide.csv", index=False)
+          tall = pandas.DataFrame({f"c{i}": rng.normal(size=5_000_000).round(4) for i in range(14)})
+          tall.to_csv("tall.csv", index=False)
+          EOF
+      - name: Run the benchmark
+        run: |
+          echo "## Wide: 300 columns x 200,000 rows" >> "$GITHUB_STEP_SUMMARY"
+          python benchmarks/csv_column_stats.py wide.csv | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "## Tall: 14 columns x 5,000,000 rows" >> "$GITHUB_STEP_SUMMARY"
+          python benchmarks/csv_column_stats.py tall.csv --groups 1 4 0 | tee -a "$GITHUB_STEP_SUMMARY"
